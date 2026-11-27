@@ -26,7 +26,7 @@ These commands only read. They cannot change anything, and you can run them as o
 
 ### Is everything working?
 
-The outputs below are examples; your numbers will differ.
+The outputs below were recorded on a GZ302EA at idle; your numbers will differ.
 
 ```sh
 sudo shsctl info
@@ -50,22 +50,36 @@ sudo shsctl table
 ```
 
 ```
-package power        48.2 W
-  STT cap            48.3 W   <- limiting
+package power         5.8 W
+  STT cap            71.0 W
   fast limit         71.0 W
   slow limit         52.0 W
-skin estimate        45.9 C   (limit 46.0 C)
-Tctl                 82.4 C
+skin estimate        30.7 C   (limit 46.0 C)
+Tctl                 35.6 C
 
 core  ccd  cpus    clock MHz  volt mV  power W  temp C
-   0    0  0 ,16        4012   1121.0     2.91    80.2
-   ...
+   0    0   0,16       2025    707.8     0.01    31.9
+   1    0   1,17       2009    707.4     0.01    31.6
+   2    0   2,18       1999    706.7     0.00    31.4
+   3    0   3,19       2042    707.6     0.01    31.7
+   4    0   4,20       2049    710.3     0.01    31.8
+   5    0   5,21       2022    707.0     0.01    32.2
+   6    0   6,22       2014    706.0     0.01    31.8
+   7    0   7,23       2004    707.1     0.00    32.0
+   8    1   8,24       2030    713.8     0.00    31.6
+   9    1   9,25       2004    714.9     0.00    31.8
+  10    1  10,26       2009    712.1     0.00    31.5
+  11    1  11,27       1998    711.0     0.00    31.8
+  12    1  12,28       1995    709.3     0.00    31.9
+  13    1  13,29       1996    711.6     0.00    31.6
+  14    1  14,30       2001    708.6     0.00    31.9
+  15    1  15,31       1996    709.0     0.00    32.1
 ```
 
 How to read it:
 
 - **package power**: how much power the whole chip (CPU and graphics) uses right now.
-- **STT cap, fast limit, slow limit**: the three ceilings on that power. The lowest one wins. `<- limiting` marks the one holding power back now (only shown when the chip is working hard enough to touch it).
+- **STT cap, fast limit, slow limit**: the three ceilings on that power. The lowest one wins. When the chip works hard enough to reach one, `<- limiting` appears next to it. At idle, as above, none is reached.
   - **STT cap** goes down as the laptop's surface gets warm, to keep it comfortable to hold. On this machine it is usually what limits long workloads.
   - **fast limit** is the ceiling for short bursts.
   - **slow limit** is the ceiling averaged over a few seconds.
@@ -82,11 +96,12 @@ sudo shsctl watch 60       # for 60 seconds
 
 ```
    time   power   limit       Tctl   skin/limit    max MHz  mean mV
-    1.0    12.3    71.0 -       52.1   38.2/46.0      5103      912
-    2.0    68.9    71.0 fast    71.4   38.4/46.0      4521     1204
+    1.0     5.6    52.0 -       34.1   30.7/46.0      2217      709
+    2.0     5.3    52.0 -       34.0   30.7/46.0      2048      708
+    3.0     5.3    52.0 -       34.0   30.7/46.0      2096      708
 ```
 
-One line per second: power, the lowest limit and its name if it is holding power back, chip temperature, skin estimate against its limit, the fastest core's clock, and the average core voltage. Use it while running a game or a compile to see what holds your machine back.
+One line per second: power, the lowest of the three limits (here the 52 W slow limit) followed by its name if power has reached it (`stt`, `fast` or `slow`; `-` if not), chip temperature, skin estimate against its limit, the fastest core's clock, and the average core voltage. Use it while running a game or a compile to see what holds your machine back.
 
 The chip reports averages since it was last asked, so `watch` asks 10 times a second to keep the numbers current.
 
