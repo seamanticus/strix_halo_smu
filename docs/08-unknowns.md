@@ -50,11 +50,6 @@ A BIOS update that changes any of the four contract values makes the module refu
 
 If you have a newer BIOS, the most useful thing you can do is open an issue with item 1.
 
-## 8.6 Not planned
-
-- **Other machines.** Strix Halo appears in other laptops and mini PCs. Each has its own BIOS, its own ALIB, possibly its own lock and its own EC. The checks in chapter 2 are only meaningful for firmware that was actually read. Support for another model means repeating that work for it, as a separate verified entry.
-- **Policy in the kernel.** Value ranges, profiles, reapply on resume: these stay in user space.
-
 ---
 
 < Previous: [Findings](07-findings.md) | [Manual](README.md) | Next: [Test suite](09-tests.md) >

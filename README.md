@@ -1,30 +1,60 @@
 # strix_halo_smu
 
-**A safe, verified channel to the power-management firmware of one laptop: the ASUS ROG Flow Z13 (2025), GZ302EA, with AMD's Ryzen AI MAX+ 395 "Strix Halo".**
+**A safe, verified channel to the power-management firmware of the AMD Ryzen AI MAX+ 395 "Strix Halo".**
 
-Read live power, limits, temperatures, clocks and voltages. Undervolt your cores. Cap package power. Do it through a kernel module that knows exactly which machine it is on, knows what every message it forwards does, and never collides with the BIOS.
+Read live power, limits, temperatures, clocks and voltages. Undervolt your cores. Cap package power. Do it through a kernel module that knows exactly which machine it is on, knows what every message it forwards does, never collides with the BIOS, and stays out of the way of suspend.
 
-```sh
-$ sudo shsctl co-all -10
-co-all: sent mp1 0x4c arg0 0x000ffff6, SMU answered 0x01 (OK)
-$ sudo shsctl watch
-   time   power   limit       Tctl   skin/limit    max MHz  mean mV
-    1.0    48.1    48.3 stt     81.9   45.9/46.0      4108     1117
-```
+Supported machines:
+
+    ✅ ASUS ROG Flow Z13 (2025) [AMD `0x1A`, model `0x70`, `GZ302EA`, `1022:1507`]
 
 ## Why it exists
 
-Tuning AMD laptops on Linux usually goes through `ryzen_smu`, a generic driver for some 25 chip families. On this machine it has three problems:
+Tuning AMD laptops on Linux usually goes through `ryzen_smu`, a generic driver for 28 chip codenames, or through RyzenAdj on top of it. On this machine that path has four problems:
 
 1. **It races the BIOS.** This laptop's firmware talks to the same SMU mailbox from ACPI code, on its own schedule (profile changes, AC plug, EC events), with no idle check and no timeout. `ryzen_smu` does not take the firmware's lock, so a message can be overwritten mid-flight, or the BIOS can spin forever and hang the machine.
-2. **It truncates the telemetry table** to 3664 bytes. The firmware reports 4136.
-3. **It forwards any message number** to the firmware, including ones that disable thermal protection or hand it a memory address.
+2. **It truncates the telemetry table** to 3664 bytes (`0xE50`). The firmware reports 4136 (`0x1028`).
+3. **It forwards any message number** to the firmware, and any raw register write, including ones that disable thermal protection or hand the SMU a memory address.
+4. **It breaks suspend reporting.** The telemetry table shares a memory page with the s0i3 statistics `amd_pmc` keeps. Mapped cacheable, as `ryzen_smu` does, it blocks `amd_pmc` from reading them, and every suspend is reported as 0% hardware sleep although the chip sleeps normally. This module first had the same bug; it was measured, traced to the kernel's page-attribute rules and fixed by mapping the table uncached: 88% hardware sleep with the module loaded, as without it. [More](https://seamanticus.github.io/strix_halo_smu/07-findings.html#711-suspend-statistics-and-the-shared-table-page)
 
-`strix_halo_smu` takes the Unix route: **do one thing, for one machine, and do it well.** It supports exactly one model and one verified firmware contract, and refuses to load anywhere else. In exchange, every behaviour was read from this machine's own BIOS or measured on it. It is a transport, not a tuner: it decides no values and holds no policy. Values and when to reapply them belong to the program above it.
+`strix_halo_smu` takes the Unix route: **do one thing, do it well.** It supports exactly one architecture and refuses to load anywhere else. In exchange, every behaviour was read from this machine's own BIOS or measured on it. It is a transport, not a tuner: it decides no values and holds no policy.
+
+### How it compares
+
+Every Linux tool that reaches the SMU on this machine does it through one of four transports. Clients such as z13ctl, z13ctl-plus and g-helper-linux use `ryzen_smu`, so they inherit its column.
+
+| On a GZ302EA | **strix_halo_smu** | ryzen_smu | ryzen_smu (CkNoSFeRaTU fork) | RyzenAdj |
+|---|---|---|---|---|
+| Kind | kernel module | kernel module | kernel module | userspace library + CLI |
+| Hardware accepted | **this machine only** | 28 CPU codenames | 28+ codenames | many families |
+| Checks the firmware before use | **interface, table, ALIB revision** | no | no | table version |
+| **Mailbox** | | | | |
+| Holds the BIOS lock `\_SB.AM00` | **yes** | no | no | no |
+| Waits for an idle mailbox | **refuses if busy** | waits | waits | no: clears and posts |
+| Answer timeout | **50 ms, then drain and stop** | 8192 polls | 8192 polls | none: spins forever |
+| Serialises all senders | **one path, one mutex** | not its raw `smn` file | not its raw `smn` file | bypasses ryzen_smu's lock through `smn` |
+| **Control** | | | | |
+| Unknown message numbers | **refused** | sent | sent | not offered |
+| Thermal, current, voltage protections | **separate gate, off by default** | open to root | open to root | offered as options |
+| Raw register writes for users | **none** | any SMN address | any SMN address | needs them |
+| Kernel lockdown | **respected** | ignored | ignored | `/dev/mem` blocked |
+| Rate limit | **16, then 1/s** | none | none | none |
+| Audit (log, taint, counters) | **every state change** | none | none | none |
+| **Telemetry** | | | | |
+| Table size used | **`0x1028`, from firmware** | `0xE50` | `0x1028` | `0xE50` |
+| Refresh floor | **55 ms, shared** | 1 ms | 1 ms | per call |
+| Suspend statistics still work | **yes, measured** | expected no | expected no | depends on backend |
+| Layout sanity check | **Tctl canary, disables on mismatch** | none | none | none |
+| Labels for this table | **measured** | none | none | two wrong here |
+| **Strix Halo knowledge** | | | | |
+| Per-core CO on cores 8-15 | **verified encoding** | client's choice | client's choice | raw value; the common encoding is refused |
+| STAPM limit | **documented as ignored** | sends it | sends it | sold as "sustained power" |
+
+Fair to say: the other three run on many CPUs and machines, and RyzenAdj needs no kernel module at all. That breadth is exactly what this module gives up. "Expected no" is inferred from their cacheable mapping of the same page, not tested. Every other cell was read from their source (`ryzen_smu` at `d298366`, the fork at `2ffbd7b`, RyzenAdj at `master`, all late 2026) or measured on this machine; details in [Findings](https://seamanticus.github.io/strix_halo_smu/07-findings.html#710-other-tools-on-this-machine).
 
 ## Features
 
-- **Identity guard.** Loads only on AMD family 0x1A model 0x70, DMI board `GZ302EA`, root complex `1022:1507`, with the BIOS lock and ALIB present.
+- **Identity guard.** Loads only on AMD family 0x1A model 0x70 (Strix Halo), with the verified boards and root complexes listed above.
 - **Firmware contract.** Loads only if the SMU interface version, PM table version and size, and ALIB revision match a verified set.
 - **BIOS-safe MP1 access.** Every MP1 transaction holds the firmware's own AML mutex `\_SB.AM00`, with 50 ms bounds, and refuses to send into a busy mailbox.
 - **Message catalogue.** Every message number is classed read, set, safeguard, table or deny, from BIOS evidence and hardware tests. Unknown numbers are refused.
@@ -37,37 +67,35 @@ Tuning AMD laptops on Linux usually goes through `ryzen_smu`, a generic driver f
 - **Lockdown aware.** State-changing messages obey `LOCKDOWN_MSR`, like the kernel's MSR driver.
 - **`shsctl`**: a command-line tool with readable output, live monitoring, undervolt and power-limit commands, dry-run, and plain-English errors.
 - **`libshs`**: a small C library with named, verified table fields and encoders for verified messages.
-- **One-command install and removal**: `sudo make install` registers the module with DKMS (rebuilt on kernel updates), installs the tools, library and headers, and enables loading at boot; `sudo make uninstall` reverses all of it.
-- **Clean builds**: all output goes to `build/`.
-- **CI** on Arch Linux x86_64 against the `linux`, `linux-zen` and `linux-lts` headers, warnings as errors, including an install/uninstall round trip.
 
 ## Technical insights
 
-Measured on this machine, and detailed in [the manual](docs/README.md):
+Measured on this machine, and detailed in [the manual](https://seamanticus.github.io/strix_halo_smu/):
 
-- **Sustained power is governed by Skin Temperature Tracking**, not STAPM. Table word `0x000` is the STT power cap: 71 W with skin headroom, settling at 48 W as the skin estimate reaches its 46 C limit. [More](docs/07-findings.md#72-what-limits-sustained-power-stt)
-- **STAPM (MP1 0x14) is accepted and ignored** on this firmware, across profiles and without `amd_pmf`. [More](docs/07-findings.md#73-stapm-is-accepted-but-has-no-effect)
-- **`amd_pmf` overwrites fast and slow limits** on every power-profile change. [More](docs/07-findings.md#74-amd_pmf-owns-the-fast-and-slow-limits)
-- **Per-core Curve Optimizer needs the CCD-split encoding** `(core / 8) << 28 | (core % 8) << 20 | steps`. The flat `core << 20` used by G-Helper and UXTU is refused for cores 8-15. [More](docs/07-findings.md#75-curve-optimizer)
-- **The PM table averages** over the time since the previous read. Poll steadily when measuring. [More](docs/05-pm-table.md#52-timing-read-this-before-measuring-anything)
-- **The BIOS's `ppt_pl1_spl` sets the STT power limit** (MP1 0x4A), not STAPM. [More](docs/07-findings.md#77-bios-power-and-thermal-values-per-profile)
-- **RyzenAdj's Tctl offset (0x5C) is a filtered value** lagging up to 14 C; real Tctl is at `0xB38`. [More](docs/05-pm-table.md#53-offset-map)
+- **Sustained power is governed by Skin Temperature Tracking**, not STAPM. Table word `0x000` is the STT power cap: 71 W with skin headroom, settling at 48 W as the skin estimate reaches its 46 C limit. [More](https://seamanticus.github.io/strix_halo_smu/07-findings.html#72-what-limits-sustained-power-stt)
+- **STAPM (MP1 0x14) is accepted and ignored** on this firmware, across profiles and without `amd_pmf`. [More](https://seamanticus.github.io/strix_halo_smu/07-findings.html#73-stapm-is-accepted-but-has-no-effect)
+- **`amd_pmf` overwrites fast and slow limits** on every power-profile change. [More](https://seamanticus.github.io/strix_halo_smu/07-findings.html#74-amd_pmf-owns-the-fast-and-slow-limits)
+- **Per-core Curve Optimizer needs the CCD-split encoding** `(core / 8) << 28 | (core % 8) << 20 | steps`. The flat `core << 20` used by G-Helper and UXTU is refused for cores 8-15. [More](https://seamanticus.github.io/strix_halo_smu/07-findings.html#75-curve-optimizer)
+- **The PM table averages** over the time since the previous read. Poll steadily when measuring. [More](https://seamanticus.github.io/strix_halo_smu/05-pm-table.html#52-timing-read-this-before-measuring-anything)
+- **The BIOS's `ppt_pl1_spl` sets the STT power limit** (MP1 0x4A), not STAPM. [More](https://seamanticus.github.io/strix_halo_smu/07-findings.html#77-bios-power-and-thermal-values-per-profile)
+- **RyzenAdj's Tctl offset (0x5C) is a filtered value** lagging up to 14 C; real Tctl is at `0xB38`. [More](https://seamanticus.github.io/strix_halo_smu/05-pm-table.html#53-offset-map)
+- **The telemetry table shares a page with `amd_pmc`'s suspend statistics**, so it must be mapped uncached. [More](https://seamanticus.github.io/strix_halo_smu/07-findings.html#711-suspend-statistics-and-the-shared-table-page)
 
 ## Supported hardware
 
 | Component | Value |
-|---|---|
+| --- | --- |
 | Machine | ASUS ROG Flow Z13 (2025), board `GZ302EA` |
 | CPU | AMD Ryzen AI MAX+ 395, family 0x1A model 0x70 |
 | BIOS interface (MP1 0x03) | 25 |
 | PM table (RSMU 0x06) | version `0x0064020C`, size `0x1028` |
 | ALIB SSDT `AmdTable` revision | 2 |
 
-Verified on BIOS GZ302EA.311 (PMFW 10.100.2.0). A BIOS that changes any contract value makes the module refuse to load until it is verified. See [open questions](docs/08-unknowns.md#85-new-bios-versions) for what to report.
+Verified on BIOS GZ302EA.311 (PMFW 10.100.2.0). A BIOS that changes any contract value makes the module refuse to load until it is verified. See [new BIOS versions](https://seamanticus.github.io/strix_halo_smu/08-unknowns.html#85-new-bios-versions) for what to report.
 
 ## Installation
 
-You need kernel 6.15 or newer with its headers, a compiler, and `make`. For the permanent install you also need `dkms`; `make install` tells you the exact package to install on Arch, Fedora or Debian/Ubuntu if anything is missing. Full details, Secure Boot notes and troubleshooting: [Installation](docs/03-install.md).
+You need kernel 6.15 or newer with its headers, a compiler, and `make`. For the permanent install you also need `dkms`; `make install` tells you the exact package to install on Arch, Fedora or Debian/Ubuntu if anything is missing. Full details, Secure Boot notes and troubleshooting: [Installation](https://seamanticus.github.io/strix_halo_smu/03-install.html).
 
 `make` puts everything it builds in `build/`; the source tree stays clean.
 
@@ -116,18 +144,27 @@ shsctl help co-all               # details and safe-use notes per command
 
 Everything is lost on reboot. Curve Optimizer is also lost on suspend, and power limits on a power-profile change. Start undervolting at -5 and go down in steps of 5, testing each.
 
-- **New to this?** Read the [shsctl user guide](docs/shsctl.md).
-- **Writing a client?** See the [programming interface](docs/04-interface.md) and the [message glossary](docs/06-glossary.md).
+- **New to this?** Read the [shsctl user guide](https://seamanticus.github.io/strix_halo_smu/shsctl.html).
+- **Writing a client?** See the [programming interface](https://seamanticus.github.io/strix_halo_smu/04-interface.html) and the [message glossary](https://seamanticus.github.io/strix_halo_smu/06-glossary.html).
 
 ## Documentation
 
-The [manual](docs/README.md) covers concepts from scratch, the safety model, the interface, the PM table layout, every catalogued message with its risks and sources, all measurements, open questions, the test suite, and sources. It is also published as a website: <https://seamanticus.github.io/strix_halo_smu/>.
+The [manual](https://seamanticus.github.io/strix_halo_smu/) covers concepts from scratch, with diagrams of the mailbox, the safety model, the interface, the PM table layout, every catalogued message with its risks and sources, all measurements, open questions, the test suite, and sources. Its source is the Markdown in [`docs/`](docs/), which also reads fine on GitHub.
 
 The diagrams are generated: `python3 tools/diagrams.py` rewrites `docs/assets/diagrams/*.svg`, and fails if any label would overflow its block.
 
+## Contributions
+
+Patches are very welcome. Bug reports, measurements and corrections to the documentation count as much as code.
+
+- **A newer BIOS?** The most valuable contribution right now. Open an issue with the module's load line from `sudo dmesg | grep strix_halo_smu` and `cat /sys/class/dmi/id/bios_version`; [new BIOS versions](https://seamanticus.github.io/strix_halo_smu/08-unknowns.html#85-new-bios-versions) lists what else helps.
+- **Another Strix Halo machine?** Support means reading its BIOS and measuring it as this one was, then adding it as a separate verified entry. Start with an issue.
+- **An unknown message or table offset?** The [open questions](https://seamanticus.github.io/strix_halo_smu/08-unknowns.html) list them. A message enters the catalogue only with BIOS evidence, or two independent sources plus a hardware measurement, so include the evidence.
+- **Code:** keep `make W=1` and CI clean, match the surrounding style, and say in the commit message what was measured and how. Changes that send new messages need a test under `tests/` with a no-send control run.
+
 ## Credits
 
-This module stands on the work of the projects that mapped AMD's SMU in the open: [RyzenAdj](https://github.com/FlyGoat/RyzenAdj), [ryzen_smu](https://github.com/amkillam/ryzen_smu) and the [CkNoSFeRaTU fork](https://github.com/CkNoSFeRaTU/ryzen_smu), [Universal x86 Tuning Utility](https://github.com/JamesCJ60/Universal-x86-Tuning-Utility), [ZenStates-Core](https://github.com/irusanov/ZenStates-Core), [G-Helper](https://github.com/seerge/g-helper), [ZenMaster](https://github.com/HorizonUnix/ZenMaster), [PawnIO](https://github.com/namazso/PawnIO.Modules) and [z13ctl](https://github.com/dahui/z13ctl). Thanks also to the GZ302EA owner who posted a full table dump in [RyzenAdj #363](https://github.com/FlyGoat/RyzenAdj/issues/363), and to AMD for the SMU headers published in the Linux kernel. What was taken from each, and what held up, is in [Sources](docs/10-sources.md).
+This module stands on the work of the projects that mapped AMD's SMU in the open: [RyzenAdj](https://github.com/FlyGoat/RyzenAdj), [ryzen_smu](https://github.com/amkillam/ryzen_smu) and the [CkNoSFeRaTU fork](https://github.com/CkNoSFeRaTU/ryzen_smu), [Universal x86 Tuning Utility](https://github.com/JamesCJ60/Universal-x86-Tuning-Utility), [ZenStates-Core](https://github.com/irusanov/ZenStates-Core), [G-Helper](https://github.com/seerge/g-helper), [ZenMaster](https://github.com/HorizonUnix/ZenMaster), [PawnIO](https://github.com/namazso/PawnIO.Modules) and [z13ctl](https://github.com/dahui/z13ctl). The comparison above lists where this module differs; it would not exist without them. Thanks also to the GZ302EA owner who posted a full table dump in [RyzenAdj #363](https://github.com/FlyGoat/RyzenAdj/issues/363), and to AMD for the SMU headers published in the Linux kernel. What was taken from each, and what held up, is in [Sources](https://seamanticus.github.io/strix_halo_smu/10-sources.html).
 
 ## Disclosure
 
