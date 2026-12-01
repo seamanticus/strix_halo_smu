@@ -181,6 +181,8 @@ The FCH counters in `amd_pmc`'s `s0ix_stats` still showed about 59 s of s0i3 res
 
 **Fix.** The table is mapped with `ioremap()` (uncached) and copied with `memcpy_fromio()`, as `amd_pmc` and AMD's HSMP driver do for their SMU tables. The copy runs after the RSMU transaction ends, outside `\_SB.AM00`.
 
+**After the fix**, with the module loaded at boot (before `amd_pmc`'s first mapping, the order that failed before): 87.88% hardware sleep in three 60 s cycles, no `ioremap error`; `test_interface.py` 29/29, table Tctl equal to `k10temp`; `test_table_window.py` 0 `EIO` at every gap, 0.05-0.06 C RMS against the window mean.
+
 ---
 
 < Previous: [Message glossary](06-glossary.md) | [Manual](README.md) | Next: [Open questions](08-unknowns.md) >
