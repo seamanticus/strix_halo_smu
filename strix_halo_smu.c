@@ -108,7 +108,7 @@ static struct {
 	bool table_mismatch;		/* M2 failed: the table no longer matches the Tctl sensor */
 	bool canary_checked;		/* M2 has run at least once */
 	int snap_err;			/* outcome of the last refresh */
-	void *table;			/* SMU-owned page, written by RSMU 0x65 */
+	void __iomem *table;		/* SMU-owned page, written by RSMU 0x65 */
 	u8 *snap;			/* last complete copy served to readers */
 	size_t size;
 	u32 version;
@@ -403,7 +403,11 @@ static int shs_map_table(size_t size)
 		return -EFAULT;
 	}
 
-	shs.table = memremap(base, size, MEMREMAP_WB);
+	/*
+	 * Uncached, as amd_pmc maps its s0i3 statistics in the same page: x86 PAT
+	 * refuses a second mapping of one page with a different cache mode.
+	 */
+	shs.table = ioremap(base, size);
 	if (!shs.table)
 		return -ENOMEM;
 
@@ -495,7 +499,7 @@ static int shs_fetch(void)
 		return -EIO;
 	}
 
-	memcpy(shs.snap, shs.table, shs.size);
+	memcpy_fromio(shs.snap, shs.table, shs.size);
 	shs.snap_time = ktime_get();
 
 	/* Table values average since the previous transfer; M2 is calibrated on short windows. */
@@ -806,7 +810,7 @@ static void shs_release_table(void)
 	kfree(shs.snap);
 	shs.snap = NULL;
 	if (shs.table)
-		memunmap(shs.table);
+		iounmap(shs.table);
 	shs.table = NULL;
 }
 

@@ -19,7 +19,8 @@ Every outside source this project used, what was taken from it, and whether it h
 |---|---|---|
 | `smu_v14_0_0_ppsmc.h`, `smu14_driver_if_v14_0_0.h`, `smu_v14_0_0_pmfw.h` in the Linux kernel (amdgpu) | Response codes, the version messages, the metrics structure | Yes |
 | Linux `arch/x86/kernel/amd_node.c` | `amd_smn_read/write` and their lock | Yes |
-| Linux `drivers/platform/x86/amd/pmf`, `amd/pmc`, `amd/hsmp` | Which mailboxes the kernel's own AMD drivers use (none overlap); `amd_pmf` sending limits per profile; the "1 ms SMU cycle" | Yes; the `amd_pmf` behaviour confirmed by measurement ([7.4](07-findings.md#74-amd_pmf-owns-the-fast-and-slow-limits)) |
+| Linux `drivers/platform/x86/amd/pmf`, `amd/pmc`, `amd/hsmp` | Which mailboxes the kernel's own AMD drivers use (none overlap); `amd_pmf` sending limits per profile; the "1 ms SMU cycle"; `amd_pmc` and HSMP map their SMU tables uncached (`ioremap` + `memcpy_fromio`) | Yes; the `amd_pmf` behaviour confirmed by measurement ([7.4](07-findings.md#74-amd_pmf-owns-the-fast-and-slow-limits)); `amd_pmc`'s mapping shares a page with our table ([7.11](07-findings.md#711-suspend-statistics-and-the-shared-table-page)) |
+| Linux `arch/x86/mm/ioremap.c`, `arch/x86/mm/pat/memtype.c`, `memtype_interval.c`, `Documentation/arch/x86/pat.rst` | How x86 resolves two mappings of one page with different cache modes | Yes; reproduced and fixed ([7.11](07-findings.md#711-suspend-statistics-and-the-shared-table-page)) |
 | Linux `smu_cmn.c` | The 1 ms metrics refresh that ryzen_smu inherited | Origin of the 1 ms rate, which this module replaced with 55 ms |
 | Linux ACPICA `utxfmutex.c` | `acpi_acquire_mutex` for taking an AML mutex from C | Yes |
 | Linux `asus-wmi.c`, `asus-armoury.c` | The WMI methods behind `ppt_pl1_spl` and the throttle profile | Yes, matched against the DSDT |

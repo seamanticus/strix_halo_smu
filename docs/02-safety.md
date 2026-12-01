@@ -32,7 +32,7 @@ Why these four and not the exact firmware build? AMD versions the interface sepa
 
 1. The SMU reports where its table copy lives in physical memory (RSMU `0x66`).
 2. The module refuses if that address overlaps ordinary RAM that the kernel hands out. The SMU writes to that memory on its own (by DMA), so it must not be memory that a program might be using.
-3. The table is mapped with the size the SMU reported, which must match the contract. Each refresh copies it into a private snapshot, and readers only ever see that snapshot.
+3. The table is mapped uncached, with the size the SMU reported, which must match the contract. Uncached because `amd_pmc` maps its suspend statistics uncached in the same memory page, and x86 refuses two different cache modes for one page ([7.11](07-findings.md#711-suspend-statistics-and-the-shared-table-page)). Each refresh copies the table into a private snapshot, and readers only ever see that snapshot.
 4. Two table transfers are made, 55 ms apart, and the temperature check below runs on the second. If it cannot run or fails, the module does not load.
 
 ## 2.3 Always: the temperature check (canary)

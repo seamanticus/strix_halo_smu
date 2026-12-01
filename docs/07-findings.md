@@ -147,9 +147,39 @@ Tctl offsets compared over 1274 samples (k10temp 46-65 C):
 
 | Tool | Issue found | Source |
 |---|---|---|
-| ryzen_smu | Truncates the table to `0xE50` bytes; mailbox retry counter wraps; can report OK when the SMU did not answer (fixes open as PR #61, #68); no `\_SB.AM00`; allows a refresh every 1 ms | ryzen_smu source, PRs |
+| ryzen_smu | Truncates the table to `0xE50` bytes; mailbox retry counter wraps; can report OK when the SMU did not answer (fixes open as PR #61, #68); no `\_SB.AM00`; allows a refresh every 1 ms; maps the table write-back (`ioremap_cache`), which is expected to cause the 0% hardware-sleep report of [7.11](#711-suspend-statistics-and-the-shared-table-page) (inferred from the code, not tested) | ryzen_smu source, PRs |
 | RyzenAdj | Labels `0x000` "STAPM limit" and `0x05C` "Tctl" for this table, both wrong here; says skin temperature is not implemented on Strix Halo, but this BIOS programs it; `set_stapm_time` falls through and also sends `0x4E` | RyzenAdj `api.c` |
 | G-Helper, UXTU | Per-core CO `core << 20` refused for cores 8-15; UXTU's shared table names MP1 `0x31`/`0x32` as overclock messages, which this BIOS uses for STT parameters | their source, this project's tests |
+
+## 7.11 Suspend statistics and the shared table page
+
+**Result.** The PM table shares a memory page with `amd_pmc`'s s0i3 statistics. Mapped write-back, the table blocked `amd_pmc` from reading them, so every suspend was reported as 0% hardware sleep. The module now maps the table uncached, and both work.
+
+**Symptom.** With versions before this fix loaded, `amd-s2idle` reported 0.00% hardware sleep for every cycle, `/sys/kernel/debug/amd_pmc/smu_fw_info` returned `EINVAL`, and the kernel logged on every suspend and resume:
+
+```
+ioremap error for 0x205e0c1000-0x205e0c2000, requested 0x2, got 0x0
+```
+
+The FCH counters in `amd_pmc`'s `s0ix_stats` still showed about 59 s of s0i3 residency in a 59 s cycle: the machine slept normally, only the report was lost. Undervolting made no difference.
+
+**Cause.**
+
+- The table starts at `0x205e0c0000` and is `0x1028` bytes long, so it spans two 4 KiB pages; `amd_pmc`'s statistics (`struct smu_metrics`) live in the second one.
+- x86 tracks one cache mode per physical page (PAT). A later mapping of an overlapping range is given the mode already registered, and the kernel refuses "requested uncached, got write-back" (`is_new_memtype_allowed()`).
+- The module used `memremap(MEMREMAP_WB)`, which for this non-RAM range becomes a write-back `ioremap`. `amd_pmc` maps its statistics with `devm_ioremap` (uncached-minus, mode `0x2`) lazily at each suspend. Its mapping failed against our write-back entry (mode `0x0`), so it never called `pm_report_hw_sleep_time()`.
+
+**Evidence that uncached works.** Loading the old module *after* one suspend made the kernel hand it `amd_pmc`'s uncached mode:
+
+| Check | Result |
+|---|---|
+| `pat_memtype_list` | both entries `uncached-minus`, overlapping on page `0x205e0c1000` |
+| module load (two refreshes plus Tctl check) | clean |
+| `smu_fw_info` | Last S0i3 Status: Success, 58.67 s in s0i3 |
+| amd-s2idle hardware sleep | 89.23% with the module, 87.88% without |
+| `shsctl watch` at idle | 3-5 W, Tctl 35 C, about 708 mV, as before |
+
+**Fix.** The table is mapped with `ioremap()` (uncached) and copied with `memcpy_fromio()`, as `amd_pmc` and AMD's HSMP driver do for their SMU tables. The copy runs after the RSMU transaction ends, outside `\_SB.AM00`.
 
 ---
 
