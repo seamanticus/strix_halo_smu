@@ -14,18 +14,18 @@ jobs:
         kernel: [linux, linux-zen, linux-lts]
     steps:
       - name: Install toolchain and ${{ matrix.kernel }} headers
-        run: pacman -Syu --noconfirm --needed base-devel git python dkms ${{ matrix.kernel }}-headers
+        run: pacman -Syu --noconfirm --needed base-devel git python dkms openssl ${{ matrix.kernel }}-headers
 
       - uses: actions/checkout@v4
 
-      # The container's uname -r is the runner's kernel; take the version from the installed headers.
+      # The container's uname -r is the runner's kernel. Arch headers packages link
+      # /usr/src/<pkgbase> to /usr/lib/modules/<kver>/build; take <kver> from that.
       - name: Find kernel version
         id: kernel
         run: |
-          for d in /usr/lib/modules/*/; do
-            [ "$(cat "$d/pkgbase" 2>/dev/null)" = "${{ matrix.kernel }}" ] && kver=$(basename "$d")
-          done
-          [ -n "$kver" ] || { echo "no headers for ${{ matrix.kernel }}"; exit 1; }
+          build=$(readlink -f /usr/src/${{ matrix.kernel }})
+          kver=$(basename "$(dirname "$build")")
+          [ -d "/usr/lib/modules/$kver/build" ] || { echo "no headers for ${{ matrix.kernel }} ($build)"; exit 1; }
           echo "kver=$kver" >> "$GITHUB_OUTPUT"
           # <asm/amd/node.h> and kbuild MO= need 6.15.
           if [ "$(printf '%s\n6.15\n' "${kver%%-*}" | sort -V | head -1)" = 6.15 ]; then
@@ -46,7 +46,7 @@ jobs:
           [ -z "$out" ] || { echo "$out"; exit 1; }
 
       - name: Test scripts compile
-        run: python3 -m py_compile tests/*.py
+        run: python3 -m py_compile tests/*.py tools/*.py
 
       - name: make install
         if: steps.kernel.outputs.supported
