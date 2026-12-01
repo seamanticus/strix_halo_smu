@@ -6,6 +6,12 @@
 
 This chapter explains the moving parts from scratch. If you write software but have never worked inside an operating system kernel, read it all; the rest of the manual depends on these words.
 
+## At a glance
+
+![Overview: user programs reach the module through /dev/strix_halo_smu or sysfs; the module gates each message, takes the mailbox locks and reaches the MP1 and RSMU mailboxes through SMN; the BIOS drives MP1 too, under the same AML lock; the SMU copies the PM table to DRAM, where the module reads it uncached](assets/diagrams/overview.svg)
+
+Read it top to bottom. A program talks to the module (green), the module talks to the SMU's mailboxes (purple), and the SMU writes its telemetry into memory (cyan), which the module copies back up. On the left, the BIOS (amber) drives the MP1 mailbox on its own; the padlock is the lock both share. Each block is explained in the sections below.
+
 ## 1.1 Kernel, user space, and why a module
 
 A running Linux system has two worlds.
@@ -43,6 +49,10 @@ One complete exchange is called a **transaction**:
 4. Wait until the response register is not zero.
 5. Read the response code and the arguments (the SMU may write results back into them).
 
+![The MSG, ARG and RSP registers across six moments of one message: the module clears RSP and writes the arguments and the message; the SMU runs it and writes RSP and the results](assets/diagrams/handshake.svg)
+
+The response register is the handshake. Not 0 means the mailbox is idle and holds the last answer; 0 means a message is running. Writing the message number last is what starts the SMU, so it never sees half-written arguments.
+
 | Response | Name | Meaning |
 |---|---|---|
 | `0x01` | OK | Done. |
@@ -60,6 +70,12 @@ This processor has two mailboxes that matter here:
 
 A mailbox can hold only one transaction at a time. If two programs write into it at once, the SMU can run one program's message with the other's arguments. Preventing that is the main reason this module exists.
 
+Here is how the module runs one transaction, with every way it can stop before or after reaching the SMU:
+
+![One transaction in ten steps: mailbox mutex, wedged check, the BIOS lock for MP1, the busy check, arming RSP, writing arguments and message, polling RSP for at most 50 ms, reading results and releasing the locks; exits on the right show EIO, EBUSY and the drain-then-wedge path](assets/diagrams/transaction.svg)
+
+The two rails on the left show what is held when. The mailbox mutex keeps callers of the module apart; `\_SB.AM00` keeps the module and the BIOS apart (section 1.6). Every refusal before step 7 happens before anything is written, so the SMU never sees a half-sent message. The one exit after step 7, a timeout, keeps both locks for up to 100 ms more so the late answer cannot be overwritten, then stops all further sends until the module is reloaded ([2.5](02-safety.md#25-when-the-smu-does-not-answer)).
+
 ## 1.4 SMN: how the registers are reached
 
 The mailbox registers are not ordinary memory. They live on an internal bus called **SMN** (System Management Network). The kernel reaches SMN through a pair of registers on the processor's root PCI device: write the SMN address to one, read or write the value through the other. Linux has built-in functions for this, `amd_smn_read` and `amd_smn_write`, which serialise access with their own lock. The module uses those and nothing else.
@@ -73,6 +89,12 @@ The table lives in the SMU's private memory. To read it:
 1. Ask the SMU where its shared copy lives in RAM (RSMU `0x66`). This happens once, at load.
 2. Ask the SMU to copy its current values there (RSMU `0x65`, "transfer table").
 3. Read the copy.
+
+The module wraps those steps in a refresh that many readers can share, and checks the result against an independent thermometer:
+
+![Table refresh in eight steps: reuse a snapshot younger than 55 ms, otherwise send RSMU 0x65 with retries on 0xFD, copy 0x1028 bytes uncached, and when the previous transfer was at most 110 ms ago compare Tctl in the table with the SMN sensor; a difference above 3 C disables the table](assets/diagrams/refresh.svg)
+
+Two timings matter here. Refreshes are at most one per 55 ms, so any number of readers cost the SMU at most 18 transfers a second. And the table holds averages since the previous transfer, so the temperature check only runs when that window is short enough to compare with an instantaneous sensor ([5.2](05-pm-table.md#52-timing-read-this-before-measuring-anything)).
 
 The layout is not published by AMD. Other projects (RyzenAdj in particular) worked out the meaning of many offsets, and this project measured and corrected several of them. See [chapter 5](05-pm-table.md).
 

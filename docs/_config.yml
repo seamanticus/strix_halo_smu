@@ -1,0 +1,59 @@
+title: strix_halo_smu
+description: A verified, BIOS-safe SMU mailbox transport for the ASUS ROG Flow Z13 (GZ302EA, Strix Halo).
+remote_theme: just-the-docs/just-the-docs@v0.12.0
+color_scheme: dark
+
+plugins:
+  - jekyll-remote-theme
+  - jekyll-relative-links
+  - jekyll-optional-front-matter
+  - jekyll-readme-index
+  - jekyll-titles-from-headings
+  - jekyll-include-cache
+  - jekyll-seo-tag
+
+markdown: kramdown
+kramdown:
+  input: GFM
+  hard_wrap: false
+
+# Links between the .md chapters work on GitHub and become .html links here.
+relative_links:
+  enabled: true
+  collections: false
+
+search_enabled: true
+heading_anchors: true
+back_to_top: true
+back_to_top_text: "Back to top"
+aux_links:
+  "GitHub":
+    - "https://github.com/seamanticus/strix_halo_smu"
+aux_links_new_tab: true
+footer_content: "strix_halo_smu: MIT, kernel module GPL-2.0 OR MIT. Not affiliated with AMD or ASUS. Diagrams set in JetBrains Mono (SIL OFL 1.1)."
+
+defaults:
+  - scope: { path: "README.md" }
+    values: { title: "Home", nav_order: 1 }
+  - scope: { path: "01-concepts.md" }
+    values: { title: "Concepts", nav_order: 2 }
+  - scope: { path: "02-safety.md" }
+    values: { title: "Safety model", nav_order: 3 }
+  - scope: { path: "03-install.md" }
+    values: { title: "Installation", nav_order: 4 }
+  - scope: { path: "04-interface.md" }
+    values: { title: "Programming interface", nav_order: 5 }
+  - scope: { path: "05-pm-table.md" }
+    values: { title: "PM table", nav_order: 6 }
+  - scope: { path: "06-glossary.md" }
+    values: { title: "Message glossary", nav_order: 7 }
+  - scope: { path: "07-findings.md" }
+    values: { title: "Findings", nav_order: 8 }
+  - scope: { path: "08-unknowns.md" }
+    values: { title: "Open questions", nav_order: 9 }
+  - scope: { path: "09-tests.md" }
+    values: { title: "Test suite", nav_order: 10 }
+  - scope: { path: "10-sources.md" }
+    values: { title: "Sources", nav_order: 11 }
+  - scope: { path: "shsctl.md" }
+    values: { title: "shsctl user guide", nav_order: 12 }

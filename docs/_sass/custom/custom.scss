@@ -1,0 +1,28 @@
+// Paths are relative to the compiled stylesheet in assets/css/.
+@font-face {
+  font-family: "JetBrains Mono";
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+  src: url("../fonts/JetBrainsMono-Regular.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "JetBrains Mono";
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+  src: url("../fonts/JetBrainsMono-Bold.woff2") format("woff2");
+}
+
+code, pre, kbd, samp {
+  font-variant-ligatures: none;
+}
+
+// Diagrams have a transparent background; give them room and keep them sharp.
+.main-content img[src$=".svg"] {
+  display: block;
+  margin: 1.5rem auto;
+  max-width: 100%;
+  height: auto;
+}

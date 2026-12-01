@@ -60,7 +60,7 @@ The decisions behind the module were made one at a time, each from evidence coll
 
 | Topic | Chapter |
 |---|---|
-| Why a new module instead of fixing ryzen_smu | [README](../README.md) |
+| Why a new module instead of fixing ryzen_smu | [README](https://github.com/seamanticus/strix_halo_smu/blob/master/README.md) |
 | The firmware lock and the BIOS's MP1 traffic | [2.4](02-safety.md#24-every-mp1-transaction-hold-the-bios-lock), [7.1](07-findings.md#71-the-bios-drives-the-mp1-mailbox) |
 | Which messages to forward, and the class rules | [2.6](02-safety.md#26-every-message-the-catalogue), [6](06-glossary.md), [8](08-unknowns.md) |
 | What to do on unverified firmware (the contract) | [2.1](02-safety.md#21-at-load-is-this-the-verified-machine) |

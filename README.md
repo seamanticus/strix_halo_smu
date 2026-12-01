@@ -121,7 +121,9 @@ Everything is lost on reboot. Curve Optimizer is also lost on suspend, and power
 
 ## Documentation
 
-The [manual](docs/README.md) covers concepts from scratch, the safety model, the interface, the PM table layout, every catalogued message with its risks and sources, all measurements, open questions, the test suite, and sources.
+The [manual](docs/README.md) covers concepts from scratch, the safety model, the interface, the PM table layout, every catalogued message with its risks and sources, all measurements, open questions, the test suite, and sources. It is also published as a website: <https://seamanticus.github.io/strix_halo_smu/>.
+
+The diagrams are generated: `python3 tools/diagrams.py` rewrites `docs/assets/diagrams/*.svg`, and fails if any label would overflow its block.
 
 ## Credits
 
@@ -137,3 +139,5 @@ This module stands on the work of the projects that mapped AMD's SMU in the open
 ## License
 
 MIT (see [`LICENSE`](LICENSE)), except the kernel module source, `strix_halo_smu.c`, which is dual `GPL-2.0 OR MIT`. The module calls kernel functions exported to GPL-compatible modules only (`amd_smn_read/write`, `dmi_match`, `region_intersects`), and the kernel accepts MIT only as `Dual MIT/GPL`. It may still be used under MIT.
+
+The documentation site and diagrams use [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono), Copyright 2020 The JetBrains Mono Project Authors, under the SIL Open Font License 1.1 ([`docs/assets/fonts/OFL.txt`](docs/assets/fonts/OFL.txt)). The diagrams embed a subset of it.

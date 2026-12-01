@@ -6,8 +6,8 @@
 
 This chapter is for people writing a program that uses the module. Everything here is defined in two headers:
 
-- [`strix_halo_smu.h`](../strix_halo_smu.h): the kernel interface (structures, ioctl numbers, message numbers). Works from any language that can call `ioctl`.
-- [`user/shs.h`](../user/shs.h): `libshs`, a small C library on top of it, with named table fields and encoders for verified messages.
+- [`strix_halo_smu.h`](https://github.com/seamanticus/strix_halo_smu/blob/master/strix_halo_smu.h): the kernel interface (structures, ioctl numbers, message numbers). Works from any language that can call `ioctl`.
+- [`user/shs.h`](https://github.com/seamanticus/strix_halo_smu/blob/master/user/shs.h): `libshs`, a small C library on top of it, with named table fields and encoders for verified messages.
 
 ## 4.1 What the module creates
 
